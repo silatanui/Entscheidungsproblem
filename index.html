@@ -1,0 +1,390 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Hilbert's Broken Machine (Entscheidungsproblem)</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Space+Mono:ital,wght@0,400;0,700;1,400&family=VT323&display=swap');
+
+        body {
+            font-family: 'Space Mono', monospace;
+            background-color: #1a1a1a;
+            color: #e5e5e5;
+            overflow-x: hidden;
+        }
+
+        .pixel-font {
+            font-family: 'VT323', monospace;
+        }
+
+        /* Machine Animation */
+        @keyframes rumble {
+            0% { transform: translate(1px, 1px) rotate(0deg); }
+            10% { transform: translate(-1px, -2px) rotate(-1deg); }
+            20% { transform: translate(-3px, 0px) rotate(1deg); }
+            30% { transform: translate(3px, 2px) rotate(0deg); }
+            40% { transform: translate(1px, -1px) rotate(1deg); }
+            50% { transform: translate(-1px, 2px) rotate(-1deg); }
+            60% { transform: translate(-3px, 1px) rotate(0deg); }
+            70% { transform: translate(3px, 1px) rotate(-1deg); }
+            80% { transform: translate(-1px, -1px) rotate(1deg); }
+            90% { transform: translate(1px, 2px) rotate(0deg); }
+            100% { transform: translate(1px, -2px) rotate(-1deg); }
+        }
+
+        .machine-rumble {
+            animation: rumble 0.5s linear infinite;
+        }
+
+        .machine-smoke {
+            position: absolute;
+            width: 10px;
+            height: 10px;
+            background: #555;
+            border-radius: 50%;
+            animation: smoke 2s ease-out infinite;
+            opacity: 0;
+        }
+
+        @keyframes smoke {
+            0% { transform: translateY(0) scale(1); opacity: 0.8; }
+            100% { transform: translateY(-100px) scale(3); opacity: 0; }
+        }
+
+        /* Conveyor Belt */
+        .conveyor-belt {
+            background: repeating-linear-gradient(
+                90deg,
+                #333,
+                #333 20px,
+                #222 20px,
+                #222 40px
+            );
+            background-size: 200% 100%;
+            animation: moveBelt 2s linear infinite;
+        }
+
+        @keyframes moveBelt {
+            0% { background-position: 100% 0; }
+            100% { background-position: 0 0; }
+        }
+
+        .paused-belt {
+            animation-play-state: paused;
+        }
+
+        /* Card Styles */
+        .problem-card {
+            transition: all 0.5s ease;
+        }
+        
+        .card-enter {
+            animation: cardSlideIn 0.5s ease-out forwards;
+        }
+
+        @keyframes cardSlideIn {
+            from { transform: translateX(100%); opacity: 0; }
+            to { transform: translateX(0); opacity: 1; }
+        }
+
+    </style>
+</head>
+<body class="min-h-screen flex flex-col items-center">
+
+    <!-- Header / Context -->
+    <header class="w-full max-w-4xl p-6 text-center border-b border-gray-700 bg-gray-900 z-10">
+        <h1 class="text-4xl text-yellow-400 pixel-font tracking-wider mb-2">HILBERT'S DREAM (1928)</h1>
+        <p class="text-sm text-gray-400 max-w-2xl mx-auto">
+            Objective: Build a machine that can answer YES or NO to <span class="text-white underline">every</span> mathematical question.
+            <br>
+            <span class="italic text-yellow-600">"Wir müssen wissen. Wir werden wissen." (We must know. We will know.)</span>
+        </p>
+    </header>
+
+    <!-- Main Game Area -->
+    <main class="flex-grow w-full max-w-5xl p-4 flex flex-col md:flex-row gap-8 items-center justify-center relative">
+
+        <!-- The Machine (Left) -->
+        <div class="relative group">
+            <!-- Machine Body -->
+            <div id="machine-body" class="w-64 h-80 bg-slate-800 rounded-t-3xl border-4 border-slate-600 relative flex flex-col items-center shadow-2xl z-20">
+                <!-- Antenna/Dish -->
+                <div class="absolute -top-12 w-2 bg-slate-500 h-12"></div>
+                <div class="absolute -top-16 w-16 h-4 bg-slate-500 rounded-full animate-bounce"></div>
+
+                <!-- Screen -->
+                <div class="w-56 h-32 bg-black mt-8 rounded border-4 border-slate-700 p-2 overflow-hidden relative">
+                    <div id="screen-text" class="text-green-500 pixel-font text-2xl leading-none">
+                        READY...<br>WAITING FOR INPUT
+                    </div>
+                    <div id="screen-glitch" class="hidden absolute inset-0 bg-green-500 opacity-20 animate-pulse"></div>
+                </div>
+
+                <!-- Processing Slot -->
+                <div class="w-40 h-4 bg-black mt-6 rounded-full shadow-inner border border-slate-700"></div>
+
+                <!-- Lights -->
+                <div class="flex gap-4 mt-6">
+                    <div id="light-yes" class="w-8 h-8 rounded-full bg-green-900 border-2 border-green-700 transition-colors duration-200"></div>
+                    <div id="light-no" class="w-8 h-8 rounded-full bg-red-900 border-2 border-red-700 transition-colors duration-200"></div>
+                </div>
+
+                <!-- Label -->
+                <div class="mt-auto mb-4 bg-slate-900 px-3 py-1 rounded text-xs text-slate-500 border border-slate-700">
+                    DECIDER 3000
+                </div>
+
+                <!-- Smoke Particles (Hidden by default) -->
+                <div id="smoke-container" class="absolute -top-10 left-10 w-full h-full pointer-events-none"></div>
+            </div>
+
+            <!-- Output Chute -->
+            <div class="absolute -bottom-16 left-1/2 -translate-x-1/2 w-32 h-20 bg-gradient-to-b from-slate-700 to-transparent z-10 flex justify-center pt-2">
+                <div id="ticket-output" class="hidden bg-white text-black font-bold font-mono text-sm px-2 py-4 h-16 w-20 shadow-lg rotate-3 flex items-center justify-center border-t-4 border-dashed border-gray-300">
+                    YES
+                </div>
+            </div>
+        </div>
+
+        <!-- The Problem Queue (Right) -->
+        <div class="flex flex-col w-full md:w-1/2 space-y-4">
+            <div class="bg-gray-800 p-4 rounded-lg border border-gray-700">
+                <h2 class="text-xl text-yellow-400 pixel-font mb-4 flex items-center gap-2">
+                    <i data-lucide="inbox" class="w-5 h-5"></i>
+                    INPUT QUEUE
+                </h2>
+                
+                <!-- Current Card Stage -->
+                <div id="card-stage" class="h-40 bg-gray-900 rounded border border-gray-800 flex items-center justify-center p-4 mb-4 relative overflow-hidden">
+                    <div class="absolute inset-0 conveyor-belt opacity-20"></div>
+                    
+                    <!-- The Active Card -->
+                    <div id="active-card" class="bg-white text-gray-900 p-4 rounded shadow-xl w-64 text-center transform transition-transform duration-500 z-10 cursor-pointer hover:scale-105 border-l-4 border-blue-500">
+                        <h3 class="font-bold border-b border-gray-200 pb-2 mb-2 text-sm uppercase tracking-wide text-gray-500">Problem #1</h3>
+                        <p class="font-mono text-lg font-bold" id="card-content">2 + 2 = 4?</p>
+                        <p class="text-xs text-gray-500 mt-2 italic">Click to Insert</p>
+                    </div>
+                </div>
+
+                <!-- Controls -->
+                <div class="flex gap-2">
+                    <button id="btn-process" onclick="processCard()" class="flex-1 bg-blue-600 hover:bg-blue-500 text-white pixel-font text-xl py-3 rounded shadow-lg border-b-4 border-blue-800 active:border-b-0 active:translate-y-1 transition-all">
+                        INSERT & DECIDE
+                    </button>
+                    <button id="btn-next" onclick="nextLevel()" class="hidden flex-1 bg-yellow-600 hover:bg-yellow-500 text-white pixel-font text-xl py-3 rounded shadow-lg border-b-4 border-yellow-800 active:border-b-0 active:translate-y-1 transition-all">
+                        NEXT PROBLEM
+                    </button>
+                </div>
+            </div>
+
+            <!-- Narrative Box -->
+            <div id="narrative-box" class="bg-black border border-green-900 p-4 rounded font-mono text-sm text-green-400 min-h-[100px]">
+                <span class="text-green-700">SYSTEM:</span> Welcome, Engineer. Let's prove math is perfect. Start with the first card.
+            </div>
+        </div>
+
+    </main>
+
+    <!-- Overlay for The Paradox -->
+    <div id="paradox-overlay" class="fixed inset-0 bg-black/90 z-50 hidden flex items-center justify-center p-8">
+        <div class="max-w-2xl w-full bg-gray-900 border-2 border-red-500 p-8 rounded shadow-2xl text-center">
+            <h2 class="text-4xl text-red-500 pixel-font mb-6 animate-pulse">FATAL SYSTEM ERROR</h2>
+            <div class="text-left space-y-4 font-mono text-gray-300">
+                <p>
+                    You just encountered the <strong class="text-white">Entscheidungsproblem</strong>.
+                </p>
+                <p>
+                    You tried to feed the machine a paradox: <span class="text-yellow-400">"A program that halts if and only if it doesn't halt."</span>
+                </p>
+                <p>
+                    If the machine says <strong>YES</strong> (it halts), then by definition it shouldn't.<br>
+                    If the machine says <strong>NO</strong> (it loops), then by definition it should halt.
+                </p>
+                <p class="border-l-4 border-white pl-4 italic text-lg text-white my-6">
+                    "There is no algorithm that can decide whether any given program will halt." — Alan Turing, 1936
+                </p>
+            </div>
+            <button onclick="location.reload()" class="mt-8 bg-red-600 hover:bg-red-500 text-white px-8 py-3 rounded font-bold uppercase tracking-widest transition-colors">
+                Reset Simulation
+            </button>
+        </div>
+    </div>
+
+    <script>
+        lucide.createIcons();
+
+        // Game State
+        const problems = [
+            {
+                id: 1,
+                title: "Basic Logic",
+                text: "Is 10 > 5?",
+                result: "YES",
+                delay: 1000,
+                narrative: "Easy work. The machine handles basic arithmetic instantly. Logic is beautiful."
+            },
+            {
+                id: 2,
+                title: "Prime Check",
+                text: "Is 7919 prime?",
+                result: "YES",
+                delay: 2000,
+                narrative: "A bit harder, but calculable. We just need to check divisors. The machine works!"
+            },
+            {
+                id: 3,
+                title: "Goldbach Conjecture",
+                text: "Every even int > 2 is sum of 2 primes?",
+                result: "UNKNOWN", // Simulating a very hard problem
+                delay: 4000,
+                narrative: "This is taking a while... The machine is checking every number to infinity. We might be here a long time."
+            },
+            {
+                id: 4,
+                title: "The Halting Problem",
+                text: "Does program P halt on input I?",
+                result: "PARADOX",
+                delay: 3000,
+                narrative: "Wait... if we build a machine that answers this, Turing has a surprise for us."
+            }
+        ];
+
+        let currentLevel = 0;
+        const machineBody = document.getElementById('machine-body');
+        const screenText = document.getElementById('screen-text');
+        const activeCard = document.getElementById('active-card');
+        const narrativeBox = document.getElementById('narrative-box');
+        const btnProcess = document.getElementById('btn-process');
+        const btnNext = document.getElementById('btn-next');
+        const ticketOutput = document.getElementById('ticket-output');
+        const lightYes = document.getElementById('light-yes');
+        const lightNo = document.getElementById('light-no');
+
+        function updateCardUI() {
+            const p = problems[currentLevel];
+            document.getElementById('card-content').innerText = p.text;
+            activeCard.querySelector('h3').innerText = p.title;
+            
+            // Reset machine state
+            activeCard.classList.remove('opacity-0', 'scale-0');
+            ticketOutput.classList.add('hidden');
+            lightYes.className = "w-8 h-8 rounded-full bg-green-900 border-2 border-green-700";
+            lightNo.className = "w-8 h-8 rounded-full bg-red-900 border-2 border-red-700";
+            screenText.innerHTML = "READY...<br>WAITING FOR INPUT";
+            
+            btnProcess.classList.remove('hidden');
+            btnNext.classList.add('hidden');
+        }
+
+        function typeNarrative(text) {
+            narrativeBox.innerHTML = `<span class="text-green-700">SYSTEM:</span> `;
+            let i = 0;
+            const interval = setInterval(() => {
+                narrativeBox.innerHTML += text.charAt(i);
+                i++;
+                if (i >= text.length) clearInterval(interval);
+            }, 20);
+        }
+
+        function processCard() {
+            const p = problems[currentLevel];
+            
+            // Animation: Suck card into machine
+            activeCard.style.transform = "translate(-150px, -50px) scale(0.2) rotate(45deg)";
+            activeCard.style.opacity = "0";
+            
+            btnProcess.classList.add('hidden');
+            
+            // Machine thinking state
+            screenText.innerText = "PROCESSING...";
+            machineBody.classList.add('machine-rumble');
+            
+            // Logic based on problem type
+            if (p.result === "UNKNOWN") {
+                // The Goldbach Stall
+                typeNarrative("The machine is checking infinite numbers... This is taking too long. Let's force a skip.");
+                setTimeout(() => {
+                    screenText.innerText = "TIMEOUT";
+                    machineBody.classList.remove('machine-rumble');
+                    lightNo.classList.remove('bg-red-900');
+                    lightNo.classList.add('bg-red-500', 'shadow-[0_0_20px_rgba(239,68,68,0.8)]');
+                    showTicket("ERROR");
+                    btnNext.classList.remove('hidden');
+                }, p.delay);
+            } 
+            else if (p.result === "PARADOX") {
+                // The Crash
+                typeNarrative("Oh no. You've fed it a self-referential paradox. It can't decide!");
+                setTimeout(() => {
+                    triggerCrash();
+                }, 2000);
+            } 
+            else {
+                // Normal Success
+                setTimeout(() => {
+                    machineBody.classList.remove('machine-rumble');
+                    screenText.innerText = "CALCULATION COMPLETE";
+                    
+                    if (p.result === "YES") {
+                        lightYes.classList.remove('bg-green-900');
+                        lightYes.classList.add('bg-green-500', 'shadow-[0_0_20px_rgba(34,197,94,0.8)]');
+                    }
+                    
+                    showTicket(p.result);
+                    typeNarrative(p.narrative);
+                    btnNext.classList.remove('hidden');
+                }, p.delay);
+            }
+        }
+
+        function showTicket(text) {
+            ticketOutput.innerText = text;
+            ticketOutput.classList.remove('hidden');
+            ticketOutput.classList.add('animate-bounce'); // Simple animation for ticket drop
+        }
+
+        function nextLevel() {
+            currentLevel++;
+            if (currentLevel < problems.length) {
+                // Reset card position for animation
+                activeCard.style.transition = 'none';
+                activeCard.style.transform = 'translateX(100%)';
+                activeCard.style.opacity = '1';
+                
+                setTimeout(() => {
+                    activeCard.style.transition = 'all 0.5s ease';
+                    activeCard.style.transform = 'translateX(0)';
+                    updateCardUI();
+                }, 50);
+            }
+        }
+
+        function triggerCrash() {
+            machineBody.classList.add('machine-rumble'); // Faster rumble?
+            screenText.innerHTML = "FATAL ERROR<br>DOES_NOT_COMPUTE";
+            screenText.classList.add('text-red-500', 'animate-pulse');
+            
+            // Smoke effect
+            for(let i=0; i<10; i++) {
+                setTimeout(() => {
+                    const smoke = document.createElement('div');
+                    smoke.className = 'machine-smoke';
+                    smoke.style.left = Math.random() * 80 + 10 + '%';
+                    document.getElementById('smoke-container').appendChild(smoke);
+                }, i * 200);
+            }
+
+            setTimeout(() => {
+                document.getElementById('paradox-overlay').classList.remove('hidden');
+            }, 3000);
+        }
+
+        // Init
+        updateCardUI();
+
+    </script>
+</body>
+</html>
